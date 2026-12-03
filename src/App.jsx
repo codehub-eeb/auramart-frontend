@@ -1,4 +1,10 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+} from "react-router-dom";
 
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
@@ -15,13 +21,38 @@ import AdminDashboard from "./pages/AdminDashboard";
 
 import { useAuth } from "./context/AuthContext";
 
+// ==========================================
+// LOADING SCREEN
+// ==========================================
+
+function AuthLoading() {
+  return (
+    <div
+      style={{
+        minHeight: "60vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexDirection: "column",
+        gap: "12px",
+      }}
+    >
+      <h2>Loading AuraMart...</h2>
+      <p>Please wait while we verify your account.</p>
+    </div>
+  );
+}
 
 // ==========================================
 // PROTECTED ROUTE
 // ==========================================
 
 function ProtectedRoute({ children }) {
-  const { isLoggedIn } = useAuth();
+  const { isLoggedIn, isAuthLoading } = useAuth();
+
+  if (isAuthLoading) {
+    return <AuthLoading />;
+  }
 
   if (!isLoggedIn) {
     return <Navigate to="/login" replace />;
@@ -30,6 +61,27 @@ function ProtectedRoute({ children }) {
   return children;
 }
 
+// ==========================================
+// ADMIN PROTECTED ROUTE
+// ==========================================
+
+function AdminRoute({ children }) {
+  const { isLoggedIn, isAuthLoading, user } = useAuth();
+
+  if (isAuthLoading) {
+    return <AuthLoading />;
+  }
+
+  if (!isLoggedIn) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (user?.role !== "admin") {
+    return <Navigate to="/" replace />;
+  }
+
+  return children;
+}
 
 // ==========================================
 // APP
@@ -38,13 +90,11 @@ function ProtectedRoute({ children }) {
 function App() {
   return (
     <BrowserRouter>
-
       {/* Global Header */}
       <Navbar />
 
       {/* Application Routes */}
       <Routes>
-
         {/* Home */}
         <Route
           path="/"
@@ -69,7 +119,7 @@ function App() {
           element={<Cart />}
         />
 
-        {/* Checkout - Authentication Required */}
+        {/* Checkout */}
         <Route
           path="/checkout"
           element={
@@ -91,7 +141,7 @@ function App() {
           element={<Signup />}
         />
 
-        {/* Orders - Authentication Required */}
+        {/* Orders */}
         <Route
           path="/orders"
           element={
@@ -101,13 +151,13 @@ function App() {
           }
         />
 
-        {/* Admin Dashboard - Authentication Required */}
+        {/* Admin Dashboard */}
         <Route
           path="/admin"
           element={
-            <ProtectedRoute>
+            <AdminRoute>
               <AdminDashboard />
-            </ProtectedRoute>
+            </AdminRoute>
           }
         />
 
@@ -116,12 +166,10 @@ function App() {
           path="*"
           element={<Navigate to="/" replace />}
         />
-
       </Routes>
 
       {/* Global Footer */}
       <Footer />
-
     </BrowserRouter>
   );
 }

@@ -1,202 +1,464 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import "./Orders.css";
 
-const API_URL = import.meta.env.VITE_API_URL
-  ? import.meta.env.VITE_API_URL.replace(/\/api$/, "")
-  : "http://localhost:5000";
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api"
+).replace(/\/api\/?$/, "");
 
 function Orders() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    const fetchOrders = async () => {
-      try {
+  const formatPrice = (price) =>
+    Number(price || 0).toLocaleString("en-IN");
+
+  const formatDate = (date) => {
+    if (!date) return "N/A";
+
+    const parsedDate = new Date(date);
+
+    if (Number.isNaN(parsedDate.getTime())) return "N/A";
+
+    return parsedDate.toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  };
+
+  const formatDateTime = (date) => {
+    if (!date) return "N/A";
+
+    const parsedDate = new Date(date);
+
+    if (Number.isNaN(parsedDate.getTime())) return "N/A";
+
+    return parsedDate.toLocaleString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
+  const getStatusClass = (status) => {
+    return String(status || "Placed")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-");
+  };
+
+  const fetchOrders = useCallback(async (isRefresh = false) => {
+    try {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
         setLoading(true);
-        setError("");
-
-        const token =
-          localStorage.getItem("auramart-token") ||
-          localStorage.getItem("token") ||
-          localStorage.getItem("authToken") ||
-          localStorage.getItem("auramartToken");
-
-        if (!token) {
-          setError("Please log in to view your orders.");
-          return;
-        }
-
-        const response = await fetch(
-          `${API_URL}/api/orders/my-orders`,
-          {
-            method: "GET",
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json",
-            },
-            cache: "no-store",
-          }
-        );
-
-        const data = await response.json();
-
-        if (!response.ok || data.success === false) {
-          throw new Error(
-            data.message || "Unable to load your orders."
-          );
-        }
-
-        const fetchedOrders = Array.isArray(data)
-          ? data
-          : data.orders || data.data || [];
-
-        const formattedOrders = fetchedOrders.map(
-          (order, orderIndex) => ({
-            id: order._id || order.id || `order-${orderIndex}`,
-            date: order.createdAt
-              ? new Date(order.createdAt).toLocaleDateString("en-IN")
-              : "N/A",
-            status: order.orderStatus || order.status || "Placed",
-            paymentMethod: order.paymentMethod || "COD",
-            total: Number(
-              order.totalAmount ?? order.total ?? 0
-            ),
-            items: (order.items || []).map((item, index) => ({
-              id:
-                item._id ||
-                item.productId ||
-                `item-${index}`,
-              title: item.name || item.title || "Product",
-              image: item.image || "",
-              price: Number(item.price || 0),
-              quantity: Number(item.quantity || 1),
-            })),
-          })
-        );
-
-        setOrders(formattedOrders);
-      } catch (err) {
-        console.error("Fetch orders error:", err);
-        setError(err.message || "Unable to load orders.");
-      } finally {
-        setLoading(false);
       }
-    };
 
-    fetchOrders();
+      setError("");
+
+      const token =
+        localStorage.getItem("auramart-token") ||
+        localStorage.getItem("token") ||
+        localStorage.getItem("authToken") ||
+        localStorage.getItem("auramartToken");
+
+      if (!token) {
+        setOrders([]);
+        setError("Please log in to view your orders.");
+        return;
+      }
+
+      const response = await fetch(
+        `${API_URL}/api/orders/my-orders`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          cache: "no-store",
+        }
+      );
+
+      let data;
+
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error("Invalid response from server.");
+      }
+
+      if (!response.ok || data.success === false) {
+        throw new Error(
+          data.message || "Unable to load your orders."
+        );
+      }
+
+      const fetchedOrders = Array.isArray(data)
+        ? data
+        : data.orders || data.data || [];
+
+      if (!Array.isArray(fetchedOrders)) {
+        throw new Error("Invalid orders data received from server.");
+      }
+
+      const formattedOrders = fetchedOrders.map(
+        (order, orderIndex) => ({
+          id: order._id || order.id || `order-${orderIndex}`,
+
+          date: order.createdAt || null,
+
+          status: order.orderStatus || order.status || "Placed",
+
+          paymentMethod: order.paymentMethod || "COD",
+
+          paymentStatus: order.paymentStatus || "Pending",
+
+          subtotal: Number(order.subtotal || 0),
+
+          shippingCharge: Number(order.shippingCharge || 0),
+
+          total: Number(
+            order.totalAmount ?? order.total ?? 0
+          ),
+
+          shippingAddress: order.shippingAddress || {},
+
+          items: (order.items || []).map((item, index) => ({
+            id:
+              item._id ||
+              item.productId?._id ||
+              item.productId ||
+              `item-${index}`,
+
+            title: item.name || item.title || "Product",
+
+            image: item.image || "",
+
+            price: Number(item.price || 0),
+
+            quantity: Number(item.quantity || 1),
+          })),
+        })
+      );
+
+      setOrders(formattedOrders);
+    } catch (err) {
+      console.error("Fetch orders error:", err);
+
+      setError(
+        err.message || "Unable to load your orders."
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchOrders();
+
+  }, [fetchOrders]);
+
+  // LOADING STATE
 
   if (loading) {
     return (
-      <div className="orders-page">
+      <main className="orders-page">
         <section className="orders-header">
           <p>YOUR AURAMART ACCOUNT</p>
           <h1>My Orders</h1>
           <span>Loading your orders...</span>
         </section>
-      </div>
+
+        <div className="orders-loading">
+          <div className="orders-spinner"></div>
+          <p>Fetching your latest purchases...</p>
+        </div>
+      </main>
     );
   }
 
   return (
-    <div className="orders-page">
+    <main className="orders-page">
+
+      {/* HEADER */}
+
       <section className="orders-header">
         <p>YOUR AURAMART ACCOUNT</p>
+
         <h1>My Orders</h1>
-        <span>Track your recent purchases</span>
+
+        <span>
+          View and track all your AuraMart purchases.
+        </span>
+
+        {!error && orders.length > 0 && (
+          <div className="orders-header-actions">
+            <span className="orders-count">
+              {orders.length} Order{orders.length !== 1 ? "s" : ""}
+            </span>
+
+            <button
+              type="button"
+              className="orders-refresh-btn"
+              onClick={() => fetchOrders(true)}
+              disabled={refreshing}
+            >
+              {refreshing ? "Refreshing..." : "↻ Refresh Orders"}
+            </button>
+          </div>
+        )}
       </section>
 
+      {/* ERROR STATE */}
+
       {error ? (
-        <div className="no-orders">
+        <section className="no-orders">
           <div>⚠️</div>
-          <h2>Couldn't load orders</h2>
+
+          <h2>Couldn't Load Orders</h2>
+
           <p>{error}</p>
 
-          <button onClick={() => window.location.reload()}>
-            Try Again
+          <button
+            type="button"
+            onClick={() => fetchOrders(true)}
+            disabled={refreshing}
+          >
+            {refreshing ? "Trying Again..." : "Try Again"}
           </button>
 
           <p>
-            Please check your login and make sure the backend
-            server is running.
+            Please check your login and make sure the
+            backend server is running.
           </p>
-        </div>
+
+          {!localStorage.getItem("auramart-token") &&
+            !localStorage.getItem("token") &&
+            !localStorage.getItem("authToken") &&
+            !localStorage.getItem("auramartToken") && (
+              <Link to="/login">Go to Login →</Link>
+            )}
+        </section>
+
       ) : orders.length === 0 ? (
-        <div className="no-orders">
+
+        /* EMPTY STATE */
+
+        <section className="no-orders">
           <div>📦</div>
-          <h2>No orders yet</h2>
-          <p>Your completed orders will appear here.</p>
-          <Link to="/products">Start Shopping →</Link>
-        </div>
+
+          <h2>No Orders Yet</h2>
+
+          <p>
+            You haven't placed any orders yet.
+            Your purchases will appear here.
+          </p>
+
+          <Link to="/products">
+            Start Shopping →
+          </Link>
+        </section>
+
       ) : (
-        <div className="orders-list">
+
+        /* ORDERS LIST */
+
+        <section className="orders-list">
+
           {orders.map((order) => (
-            <div className="order-card" key={order.id}>
+            <article className="order-card" key={order.id}>
+
+              {/* ORDER HEADER */}
+
               <div className="order-top">
+
                 <div className="order-meta">
-                  <span>Order ID</span>
-                  <strong>{order.id}</strong>
+                  <span>ORDER ID</span>
+
+                  <strong title={order.id}>
+                    #{order.id}
+                  </strong>
                 </div>
 
                 <div className="order-meta">
-                  <span>Date</span>
-                  <strong>{order.date}</strong>
+                  <span>ORDER DATE</span>
+
+                  <strong>
+                    {formatDate(order.date)}
+                  </strong>
                 </div>
 
                 <div className="order-status">
-                  ✓ {order.status}
+                  <span className="status-label">
+                    ORDER STATUS
+                  </span>
+
+                  <span
+                    className={`status-badge status-${getStatusClass(
+                      order.status
+                    )}`}
+                  >
+                    {order.status}
+                  </span>
                 </div>
+
               </div>
+
+              {/* ORDER ITEMS */}
 
               <div className="order-products">
-                {order.items.map((item) => (
-                  <div className="order-product" key={item.id}>
-                    {item.image ? (
+
+                <h3 className="order-section-heading">
+                  Ordered Products
+                </h3>
+
+                {order.items.length > 0 ? (
+                  order.items.map((item) => (
+                    <div
+                      className="order-product"
+                      key={item.id}
+                    >
+
                       <div className="order-product-image">
-                        <img
-                          src={item.image}
-                          alt={item.title}
-                        />
+                        {item.image ? (
+                          <img
+                            src={item.image}
+                            alt={item.title}
+                            onError={(e) => {
+                              e.currentTarget.style.display = "none";
+                              e.currentTarget.parentElement.classList.add(
+                                "image-placeholder"
+                              );
+                              e.currentTarget.parentElement.textContent = "📦";
+                            }}
+                          />
+                        ) : (
+                          <div className="image-placeholder">
+                            📦
+                          </div>
+                        )}
                       </div>
-                    ) : (
-                      <div className="order-product-image image-placeholder">
-                        📦
-                      </div>
-                    )}
 
-                    <div className="order-product-info">
-                      <h3>{item.title}</h3>
-                      <p>Quantity: {item.quantity}</p>
+                      <div className="order-product-info">
+                        <h3>{item.title}</h3>
+
+                        <p>Quantity: {item.quantity}</p>
+
+                        <span>
+                          Unit Price: ₹{formatPrice(item.price)}
+                        </span>
+                      </div>
+
+                      <strong className="order-product-price">
+                        ₹
+                        {formatPrice(
+                          item.price * item.quantity
+                        )}
+                      </strong>
+
                     </div>
+                  ))
+                ) : (
+                  <p>No product details available.</p>
+                )}
 
-                    <strong className="order-product-price">
-                      ₹
-                      {(item.price * item.quantity).toLocaleString(
-                        "en-IN"
-                      )}
-                    </strong>
-                  </div>
-                ))}
               </div>
+
+              {/* DELIVERY ADDRESS */}
+
+              <div className="order-delivery">
+
+                <h3>📍 Delivery Address</h3>
+
+                <p>
+                  <strong>
+                    {order.shippingAddress.fullName || "Customer"}
+                  </strong>
+                </p>
+
+                <p>
+                  {order.shippingAddress.address || ""}
+                </p>
+
+                <p>
+                  {[
+                    order.shippingAddress.city,
+                    order.shippingAddress.state,
+                    order.shippingAddress.pincode,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                </p>
+
+                {order.shippingAddress.phone && (
+                  <p>
+                    Mobile: {order.shippingAddress.phone}
+                  </p>
+                )}
+
+              </div>
+
+              {/* ORDER FOOTER */}
 
               <div className="order-bottom">
-                <span>
-                  Payment: {order.paymentMethod.toUpperCase()}
-                </span>
 
-                <strong>
-                  Total: ₹
-                  {order.total.toLocaleString("en-IN")}
-                </strong>
+                <div className="order-payment-info">
+
+                  <div>
+                    <span>Payment Method</span>
+
+                    <strong>
+                      {order.paymentMethod}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Payment Status</span>
+
+                    <strong
+                      className={`payment-status status-${getStatusClass(
+                        order.paymentStatus
+                      )}`}
+                    >
+                      {order.paymentStatus}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Order Placed</span>
+
+                    <strong>
+                      {formatDateTime(order.date)}
+                    </strong>
+                  </div>
+
+                </div>
+
+                <div className="order-total">
+                  <span>Total Amount</span>
+
+                  <strong>
+                    ₹{formatPrice(order.total)}
+                  </strong>
+                </div>
+
               </div>
-            </div>
+
+            </article>
           ))}
-        </div>
+
+        </section>
       )}
-    </div>
+
+    </main>
   );
 }
 

@@ -1,149 +1,145 @@
+
 import { useParams, useNavigate } from "react-router-dom";
 import { useCart } from "../context/CartContext";
+import { useEffect, useState } from "react";
 import "./ProductDetails.css";
 
-const products = [
-  {
-    id: 1,
-    title: "iPhone 18 Pro",
-    brand: "Apple",
-    price: 164900,
-    category: "smartphones",
-    rating: 4.9,
-    reviews: 245,
-    image: "/products/iphone%2018%20pro.jpg",
-    description:
-      "Experience premium performance, advanced photography and a powerful next-generation smartphone experience.",
-  },
-  {
-    id: 2,
-    title: "MacBook Pro",
-    brand: "Apple",
-    price: 210000,
-    category: "laptops",
-    rating: 4.8,
-    reviews: 184,
-    image: "/products/MacBook%20Pro.jpg",
-    description:
-      "A powerful professional laptop designed for demanding creative and development workflows.",
-  },
-  {
-    id: 3,
-    title: "Dell Laptop",
-    brand: "Dell",
-    price: 64900,
-    category: "laptops",
-    rating: 4.7,
-    reviews: 126,
-    image: "/products/Dell%20laptop.jpg",
-    description:
-      "Reliable performance, modern design and everyday productivity in one complete laptop.",
-  },
-  {
-    id: 4,
-    title: "HP Laptop",
-    brand: "HP",
-    price: 72000,
-    category: "laptops",
-    rating: 4.6,
-    reviews: 103,
-    image: "/products/Hp%20laptop.jpg",
-    description:
-      "A versatile laptop offering smooth performance for work, study and entertainment.",
-  },
-  {
-    id: 5,
-    title: "iPhone 17",
-    brand: "Apple",
-    price: 80000,
-    category: "smartphones",
-    rating: 4.8,
-    reviews: 318,
-    image: "/products/iPhone%2017.jpg",
-    description:
-      "A premium smartphone combining performance, design and an excellent camera experience.",
-  },
-  {
-    id: 6,
-    title: "Samsung Galaxy S26 Ultra",
-    brand: "Samsung",
-    price: 124900,
-    category: "smartphones",
-    rating: 4.9,
-    reviews: 412,
-    image: "/products/Samsung%20S26%20ultra.jpg",
-    description:
-      "Flagship Samsung smartphone with premium performance and advanced camera capabilities.",
-  },
-  {
-    id: 7,
-    title: "ROG Gaming Laptop",
-    brand: "ASUS ROG",
-    price: 94900,
-    category: "laptops",
-    rating: 4.8,
-    reviews: 157,
-    image: "/products/rog%20laptop.jpg",
-    description:
-      "High-performance gaming laptop built for immersive gaming and demanding applications.",
-  },
-  {
-    id: 8,
-    title: "Samsung Galaxy S25 FE",
-    brand: "Samsung",
-    price: 54900,
-    category: "smartphones",
-    rating: 4.6,
-    reviews: 198,
-    image: "/products/Samsung%20S25%20FE.jpg",
-    description:
-      "Premium smartphone experience with powerful performance and modern design.",
-  },
-  {
-    id: 9,
-    title: "Samsung Galaxy S26",
-    brand: "Samsung",
-    price: 84900,
-    category: "smartphones",
-    rating: 4.7,
-    reviews: 276,
-    image: "/products/Samsung%20S26.jpg",
-    description:
-      "Modern Samsung smartphone with smooth performance and an immersive display.",
-  },
-];
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api"
+).replace(/\/$/, "");
 
 function ProductDetails() {
   const { productId } = useParams();
   const navigate = useNavigate();
-
   const { addToCart } = useCart();
 
-  const product = products.find(
-    (item) => item.id === Number(productId)
-  );
+  const [product, setProduct] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
 
-  if (!product) {
-    return (
-      <div style={{ padding: "80px", textAlign: "center" }}>
-        <h1>Product Not Found</h1>
-      </div>
-    );
-  }
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchProduct = async () => {
+      try {
+        setIsLoading(true);
+        setError("");
+        setProduct(null);
+
+        const response = await fetch(
+          `${API_URL}/products/${encodeURIComponent(productId)}`
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data.message || "Unable to fetch product details."
+          );
+        }
+
+        const rawProduct = data.product || data;
+
+        if (!rawProduct || !rawProduct._id) {
+          throw new Error("Product not found.");
+        }
+
+        const formattedProduct = {
+          id: rawProduct._id,
+          title: rawProduct.name || rawProduct.title || "Untitled Product",
+          brand: rawProduct.brand || "Unknown Brand",
+          price: Number(rawProduct.price) || 0,
+          category: rawProduct.category || "General",
+          rating: Number(rawProduct.rating) || 0,
+          reviews: Number(rawProduct.reviews) || 0,
+          image: rawProduct.image || "",
+          description:
+            rawProduct.description || "No description available.",
+          stock: Number(rawProduct.stock) || 0,
+        };
+
+        if (isMounted) {
+          setProduct(formattedProduct);
+        }
+      } catch (err) {
+        if (isMounted) {
+          setError(err.message || "Something went wrong.");
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    if (productId) {
+      fetchProduct();
+    } else {
+      setError("Invalid product ID.");
+      setIsLoading(false);
+    }
+
+    return () => {
+      isMounted = false;
+    };
+  }, [productId, retryCount]);
 
   const addProduct = () => {
+    if (!product) return;
+
+    if (product.stock <= 0) {
+      alert("Sorry, this product is currently out of stock.");
+      return;
+    }
+
     addToCart(product);
 
-    alert(
-      `${product.title} added to cart!`
-    );
+    alert(`${product.title} added to cart!`);
 
     navigate("/cart");
   };
 
+  if (isLoading) {
+    return (
+      <div className="product-details-page">
+        <div className="details-message">
+          <h2>Loading Product...</h2>
+          <p>Please wait while we fetch product details.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !product) {
+    return (
+      <div className="product-details-page">
+        <div className="details-message">
+          <h1>Product Not Found</h1>
+          <p>{error || "The requested product is unavailable."}</p>
+
+          <button
+            className="back-btn"
+            onClick={() => navigate("/products")}
+          >
+            Back to Products
+          </button>
+
+          {error && (
+            <button
+              className="details-cart-btn"
+              onClick={() => setRetryCount((count) => count + 1)}
+            >
+              Try Again
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="product-details-page">
-
       <button
         className="back-btn"
         onClick={() => navigate("/products")}
@@ -152,31 +148,28 @@ function ProductDetails() {
       </button>
 
       <div className="product-details">
-
         <div className="details-image">
-          <img
-            src={product.image}
-            alt={product.title}
-          />
+          {product.image ? (
+            <img src={product.image} alt={product.title} />
+          ) : (
+            <div className="details-image-placeholder">
+              Image Not Available
+            </div>
+          )}
         </div>
 
         <div className="details-content">
-
           <span className="details-category">
             {product.category}
           </span>
 
-          <p className="details-brand">
-            {product.brand}
-          </p>
+          <p className="details-brand">{product.brand}</p>
 
           <h1>{product.title}</h1>
 
           <div className="details-rating">
-            ⭐ {product.rating}
-            <span>
-              ({product.reviews} reviews)
-            </span>
+            ⭐ {product.rating.toFixed(1)}
+            <span>({product.reviews} reviews)</span>
           </div>
 
           <h2 className="details-price">
@@ -185,6 +178,12 @@ function ProductDetails() {
 
           <p className="details-description">
             {product.description}
+          </p>
+
+          <p className="details-stock">
+            {product.stock > 0
+              ? `In Stock: ${product.stock}`
+              : "Out of Stock"}
           </p>
 
           <div className="details-features">
@@ -197,14 +196,14 @@ function ProductDetails() {
           <button
             className="details-cart-btn"
             onClick={addProduct}
+            disabled={product.stock <= 0}
           >
-            🛒 Add to Cart
+            {product.stock > 0
+              ? "🛒 Add to Cart"
+              : "Out of Stock"}
           </button>
-
         </div>
-
       </div>
-
     </div>
   );
 }

@@ -976,3 +976,79 @@ body.dark-mode .checkout-empty-card h1 {
     height: 50px;
   }
 }
+
+/* =====================================================
+   CHECKOUT IMPROVEMENTS
+===================================================== */
+
+/* Disabled payment options */
+.payment-option.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: #f1f5f9;
+}
+
+.payment-option.disabled:hover {
+  border-color: #e2e8f0;
+  background: #f1f5f9;
+}
+
+/* Payment availability label */
+.payment-unavailable {
+  display: inline-block;
+  margin-top: 4px;
+  color: #dc2626 !important;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Disabled order button */
+.place-order-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* Better keyboard accessibility */
+.place-order-btn:focus-visible,
+.checkout-shop-btn:focus-visible,
+.back-cart:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.35);
+  outline-offset: 3px;
+}
+
+/* Validation feedback */
+.checkout-field input:invalid:not(:placeholder-shown),
+.checkout-field textarea:invalid:not(:placeholder-shown) {
+  border-color: #ef4444;
+}
+
+/* Dark mode */
+body.dark-mode .payment-option.disabled {
+  background: #1e293b;
+  border-color: #334155;
+}
+
+body.dark-mode .payment-option.disabled:hover {
+  background: #1e293b;
+  border-color: #334155;
+}
+
+body.dark-mode .payment-unavailable {
+  color: #f87171 !important;
+}
+
+/* Reduced motion accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .payment-option,
+  .place-order-btn,
+  .checkout-field input,
+  .checkout-field textarea {
+    transition: none;
+  }
+
+  .place-order-btn:hover {
+    transform: none;
+  }
+}
