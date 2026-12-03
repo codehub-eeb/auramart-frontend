@@ -12,6 +12,14 @@ function Orders() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [cancellingOrderId, setCancellingOrderId] = useState("");
+  const [cancelError, setCancelError] = useState("");
+
+  const getToken = () =>
+    localStorage.getItem("auramart-token") ||
+    localStorage.getItem("token") ||
+    localStorage.getItem("authToken") ||
+    localStorage.getItem("auramartToken");
 
   const formatPrice = (price) =>
     Number(price || 0).toLocaleString("en-IN");
@@ -52,6 +60,12 @@ function Orders() {
       .replace(/[^a-z0-9]+/g, "-");
   };
 
+  const canCancelOrder = (status) => {
+    return ["placed", "confirmed", "processing"].includes(
+      String(status || "").trim().toLowerCase()
+    );
+  };
+
   const fetchOrders = useCallback(async (isRefresh = false) => {
     try {
       if (isRefresh) {
@@ -62,11 +76,7 @@ function Orders() {
 
       setError("");
 
-      const token =
-        localStorage.getItem("auramart-token") ||
-        localStorage.getItem("token") ||
-        localStorage.getItem("authToken") ||
-        localStorage.getItem("auramartToken");
+      const token = getToken();
 
       if (!token) {
         setOrders([]);
@@ -163,8 +173,74 @@ function Orders() {
 
   useEffect(() => {
     fetchOrders();
-
   }, [fetchOrders]);
+
+  const handleCancelOrder = async (order) => {
+    if (!canCancelOrder(order.status)) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Are you sure you want to cancel order #${order.id}?\n\nNo cancellation charges will be applied.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setCancellingOrderId(order.id);
+      setCancelError("");
+
+      const token = getToken();
+
+      if (!token) {
+        throw new Error("Your session has expired. Please log in again.");
+      }
+
+      const response = await fetch(
+        `${API_URL}/api/orders/${order.id}/cancel`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+
+      let data;
+
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error("Invalid response from server.");
+      }
+
+      if (!response.ok || data.success === false) {
+        throw new Error(
+          data.message || "Unable to cancel this order."
+        );
+      }
+
+      setOrders((previousOrders) =>
+        previousOrders.map((item) =>
+          item.id === order.id
+            ? {
+                ...item,
+                status: "Cancelled",
+              }
+            : item
+        )
+      );
+    } catch (err) {
+      console.error("Cancel order error:", err);
+
+      setCancelError(
+        err.message || "Something went wrong while cancelling the order."
+      );
+    } finally {
+      setCancellingOrderId("");
+    }
+  };
 
   // LOADING STATE
 
@@ -209,7 +285,7 @@ function Orders() {
               type="button"
               className="orders-refresh-btn"
               onClick={() => fetchOrders(true)}
-              disabled={refreshing}
+              disabled={refreshing || Boolean(cancellingOrderId)}
             >
               {refreshing ? "Refreshing..." : "↻ Refresh Orders"}
             </button>
@@ -240,12 +316,9 @@ function Orders() {
             backend server is running.
           </p>
 
-          {!localStorage.getItem("auramart-token") &&
-            !localStorage.getItem("token") &&
-            !localStorage.getItem("authToken") &&
-            !localStorage.getItem("auramartToken") && (
-              <Link to="/login">Go to Login →</Link>
-            )}
+          {!getToken() && (
+            <Link to="/login">Go to Login →</Link>
+          )}
         </section>
 
       ) : orders.length === 0 ? (
@@ -311,6 +384,16 @@ function Orders() {
                 </div>
 
               </div>
+
+              {/* CANCELLATION ERROR */}
+
+              {cancelError &&
+                cancellingOrderId === "" &&
+                canCancelOrder(order.status) && (
+                  <div className="order-cancel-error" role="alert">
+                    {cancelError}
+                  </div>
+                )}
 
               {/* ORDER ITEMS */}
 
@@ -451,6 +534,54 @@ function Orders() {
                 </div>
 
               </div>
+
+              {/* CUSTOMER ORDER CANCELLATION */}
+
+              {canCancelOrder(order.status) && (
+                <div className="order-cancel-section">
+
+                  <p>
+                    Need to cancel this order? You can cancel it
+                    before it gets shipped.
+                  </p>
+
+                  <button
+                    type="button"
+                    className="order-cancel-btn"
+                    onClick={() => handleCancelOrder(order)}
+                    disabled={Boolean(cancellingOrderId)}
+                  >
+                    {cancellingOrderId === order.id
+                      ? "Cancelling..."
+                      : "Cancel Order"}
+                  </button>
+
+                  <span>
+                    Cancellation charges: ₹0
+                  </span>
+
+                </div>
+              )}
+
+              {String(order.status).toLowerCase() === "cancelled" && (
+                <div className="order-cancelled-message">
+                  <strong>✓ Order Cancelled</strong>
+                  <p>
+                    This order has been cancelled.
+                  </p>
+                </div>
+              )}
+
+              {["shipped", "delivered"].includes(
+                String(order.status).toLowerCase()
+              ) && (
+                <div className="order-support-message">
+                  <p>
+                    This order can no longer be cancelled online.
+                    Please contact customer support for assistance.
+                  </p>
+                </div>
+              )}
 
             </article>
           ))}

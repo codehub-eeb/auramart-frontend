@@ -10,8 +10,33 @@ const CartContext = createContext(null);
 
 const CART_STORAGE_KEY = "auramart-cart";
 
+// =====================================================
+// HELPERS
+// =====================================================
+
 function getProductId(product) {
-  return String(product?.id ?? product?._id ?? "");
+  const id = product?.id ?? product?._id;
+  return id ? String(id) : "";
+}
+
+function getValidNumber(value, fallback = 0) {
+  const number = Number(value);
+
+  return Number.isFinite(number) && number >= 0
+    ? number
+    : fallback;
+}
+
+function getValidStock(product) {
+  if (product?.stock === undefined || product?.stock === null) {
+    return null;
+  }
+
+  const stock = Number(product.stock);
+
+  return Number.isFinite(stock) && stock >= 0
+    ? Math.floor(stock)
+    : null;
 }
 
 function normalizeCart(items) {
@@ -19,26 +44,41 @@ function normalizeCart(items) {
 
   return items
     .filter((item) => item && getProductId(item))
-    .map((item) => ({
-      ...item,
-      id: getProductId(item),
-      quantity: Math.max(
+    .map((item) => {
+      const stock = getValidStock(item);
+
+      const quantity = Math.max(
         1,
-        Math.floor(Number(item.quantity) || 1)
-      ),
-      price: Math.max(0, Number(item.price) || 0),
-      stock:
-        item.stock === undefined || item.stock === null
-          ? undefined
-          : Math.max(0, Number(item.stock) || 0),
-    }));
+        Math.floor(getValidNumber(item.quantity, 1))
+      );
+
+      return {
+        ...item,
+        id: getProductId(item),
+        quantity:
+          stock !== null && stock > 0
+            ? Math.min(quantity, stock)
+            : 1,
+        price: getValidNumber(item.price),
+        stock: stock === null ? undefined : stock,
+      };
+    });
 }
+
+
+// =====================================================
+// CART PROVIDER
+// =====================================================
 
 export function CartProvider({ children }) {
   const [cartItems, setCartItems] = useState([]);
   const [isCartLoaded, setIsCartLoaded] = useState(false);
 
-  // Load saved cart before allowing localStorage writes.
+
+  // ===================================================
+  // LOAD CART FROM LOCAL STORAGE
+  // ===================================================
+
   useEffect(() => {
     try {
       const savedCart = localStorage.getItem(CART_STORAGE_KEY);
@@ -48,16 +88,25 @@ export function CartProvider({ children }) {
         setCartItems(normalizeCart(parsedCart));
       }
     } catch (error) {
-      console.error("Cart data error:", error);
+      console.error("Cart loading error:", error);
 
-      localStorage.removeItem(CART_STORAGE_KEY);
+      try {
+        localStorage.removeItem(CART_STORAGE_KEY);
+      } catch (storageError) {
+        console.error("Unable to clear invalid cart:", storageError);
+      }
+
       setCartItems([]);
     } finally {
       setIsCartLoaded(true);
     }
   }, []);
 
-  // Save cart only after initial loading is complete.
+
+  // ===================================================
+  // SAVE CART TO LOCAL STORAGE
+  // ===================================================
+
   useEffect(() => {
     if (!isCartLoaded) return;
 
@@ -71,29 +120,36 @@ export function CartProvider({ children }) {
     }
   }, [cartItems, isCartLoaded]);
 
-  // Add product to cart.
-  const addToCart = (product) => {
-    const productId = getProductId(product);
 
-    if (!productId) {
-      console.error("Cannot add product without a valid ID.");
-      return;
+  // ===================================================
+  // ADD PRODUCT TO CART
+  // ===================================================
+
+  const addToCart = (product) => {
+    if (!isCartLoaded || !product) return false;
+
+    const productId = getProductId(product);
+    const stock = getValidStock(product);
+
+    if (!productId || stock === null || stock <= 0) {
+      return false;
     }
 
-    const stock =
-      product.stock === undefined || product.stock === null
-        ? Infinity
-        : Math.max(0, Number(product.stock) || 0);
+    const existingProduct = cartItems.find(
+      (item) => getProductId(item) === productId
+    );
 
-    if (stock <= 0) return;
+    if (existingProduct && existingProduct.quantity >= stock) {
+      return false;
+    }
 
     setCartItems((previousItems) => {
-      const existingProduct = previousItems.find(
+      const existing = previousItems.find(
         (item) => getProductId(item) === productId
       );
 
-      if (existingProduct) {
-        if (existingProduct.quantity >= stock) {
+      if (existing) {
+        if (existing.quantity >= stock) {
           return previousItems;
         }
 
@@ -101,8 +157,7 @@ export function CartProvider({ children }) {
           getProductId(item) === productId
             ? {
                 ...item,
-                stock:
-                  Number.isFinite(stock) ? stock : item.stock,
+                stock,
                 quantity: item.quantity + 1,
               }
             : item
@@ -114,14 +169,24 @@ export function CartProvider({ children }) {
         {
           ...product,
           id: productId,
+          price: getValidNumber(product.price),
+          stock,
           quantity: 1,
         },
       ];
     });
+
+    return true;
   };
 
-  // Remove product from cart.
+
+  // ===================================================
+  // REMOVE PRODUCT
+  // ===================================================
+
   const removeFromCart = (productId) => {
+    if (!isCartLoaded) return;
+
     const id = String(productId);
 
     setCartItems((previousItems) =>
@@ -131,20 +196,25 @@ export function CartProvider({ children }) {
     );
   };
 
-  // Increase product quantity without exceeding stock.
+
+  // ===================================================
+  // INCREASE QUANTITY
+  // ===================================================
+
   const increaseQuantity = (productId) => {
+    if (!isCartLoaded) return;
+
     const id = String(productId);
 
     setCartItems((previousItems) =>
       previousItems.map((item) => {
         if (getProductId(item) !== id) return item;
 
-        const stock =
-          item.stock === undefined || item.stock === null
-            ? Infinity
-            : Math.max(0, Number(item.stock) || 0);
+        const stock = getValidStock(item);
 
-        if (item.quantity >= stock) return item;
+        if (stock === null || item.quantity >= stock) {
+          return item;
+        }
 
         return {
           ...item,
@@ -154,8 +224,14 @@ export function CartProvider({ children }) {
     );
   };
 
-  // Decrease quantity and remove product at zero.
+
+  // ===================================================
+  // DECREASE QUANTITY
+  // ===================================================
+
   const decreaseQuantity = (productId) => {
+    if (!isCartLoaded) return;
+
     const id = String(productId);
 
     setCartItems((previousItems) =>
@@ -172,23 +248,42 @@ export function CartProvider({ children }) {
     );
   };
 
-  // Clear entire cart.
+
+  // ===================================================
+  // CLEAR CART
+  // ===================================================
+
   const clearCart = () => {
+    if (!isCartLoaded) return;
+
     setCartItems([]);
   };
 
-  // Total quantity of all products.
+
+  // ===================================================
+  // TOTAL ITEMS
+  // ===================================================
+
   const totalItems = cartItems.reduce(
     (total, item) => total + item.quantity,
     0
   );
 
-  // Total cart price.
+
+  // ===================================================
+  // TOTAL PRICE
+  // ===================================================
+
   const totalPrice = cartItems.reduce(
     (total, item) =>
       total + item.price * item.quantity,
     0
   );
+
+
+  // ===================================================
+  // CONTEXT VALUE
+  // ===================================================
 
   return (
     <CartContext.Provider
@@ -208,6 +303,11 @@ export function CartProvider({ children }) {
     </CartContext.Provider>
   );
 }
+
+
+// =====================================================
+// CUSTOM CART HOOK
+// =====================================================
 
 export function useCart() {
   const context = useContext(CartContext);

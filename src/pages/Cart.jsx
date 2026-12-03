@@ -2,6 +2,14 @@ import { Link } from "react-router-dom";
 import { useCart } from "../context/CartContext";
 import "./Cart.css";
 
+function formatPrice(value) {
+  const price = Number(value);
+
+  return `₹${(Number.isFinite(price) ? price : 0).toLocaleString(
+    "en-IN"
+  )}`;
+}
+
 function Cart() {
   const {
     cartItems,
@@ -9,10 +17,22 @@ function Cart() {
     increaseQuantity,
     decreaseQuantity,
     totalPrice,
+    isCartLoaded,
   } = useCart();
 
-  // Cart empty असेल तर
-  if (cartItems.length === 0) {
+  // Wait until cart data loads from localStorage
+  if (!isCartLoaded) {
+    return (
+      <div className="empty-cart">
+        <div className="empty-cart-icon">🛒</div>
+        <h1>Loading Your Cart...</h1>
+        <p>Please wait while we load your cart.</p>
+      </div>
+    );
+  }
+
+  // Empty cart
+  if (!cartItems || cartItems.length === 0) {
     return (
       <div className="empty-cart">
         <div className="empty-cart-icon">🛒</div>
@@ -30,9 +50,16 @@ function Cart() {
     );
   }
 
+  // Total quantity of all products
+  const totalQuantity = cartItems.reduce(
+    (total, item) => total + (Number(item.quantity) || 0),
+    0
+  );
+
+  const safeTotalPrice = Number(totalPrice) || 0;
+
   return (
     <div className="cart-page">
-
       {/* Header */}
       <section className="cart-header">
         <p>YOUR SHOPPING CART</p>
@@ -40,103 +67,135 @@ function Cart() {
         <h1>Shopping Cart</h1>
 
         <span>
-          {cartItems.length} product(s) in your cart
+          {totalQuantity} item(s) in your cart
         </span>
       </section>
 
       {/* Main Cart */}
       <div className="cart-layout">
-
         {/* Cart Products */}
         <div className="cart-items">
+          {cartItems.map((item) => {
+            const productId = item.id || item._id;
+            const quantity = Number(item.quantity) || 1;
+            const price = Number(item.price) || 0;
+            const stock =
+              item.stock === null || item.stock === undefined
+                ? null
+                : Number(item.stock);
 
-          {cartItems.map((item) => (
-            <div className="cart-item" key={item.id}>
+            const isMaxStockReached =
+              stock !== null &&
+              Number.isFinite(stock) &&
+              quantity >= stock;
 
-              {/* Product Image */}
-              <img
-                src={item.image}
-                alt={item.title}
-              />
+            const itemSubtotal = price * quantity;
 
-              {/* Product Details */}
-              <div className="cart-item-info">
-
-                <p className="cart-brand">
-                  {item.brand}
-                </p>
-
-                <h3>
-                  {item.title}
-                </h3>
-
-                <p className="cart-price">
-                  ₹{Number(item.price).toLocaleString("en-IN")}
-                </p>
-
-                {/* Quantity */}
-                <div className="quantity-controls">
-
-                  <button
-                    onClick={() =>
-                      decreaseQuantity(item.id)
-                    }
+            return (
+              <div className="cart-item" key={productId}>
+                {/* Product Image */}
+                {item.image ? (
+                  <img
+                    src={item.image}
+                    alt={item.title || item.name || "Product"}
+                    loading="lazy"
+                  />
+                ) : (
+                  <div
+                    className="cart-product-image-fallback"
+                    role="img"
+                    aria-label="Product image unavailable"
                   >
-                    −
-                  </button>
+                    📦
+                  </div>
+                )}
 
-                  <span>
-                    {item.quantity}
-                  </span>
+                {/* Product Details */}
+                <div className="cart-item-info">
+                  {item.brand && (
+                    <p className="cart-brand">
+                      {item.brand}
+                    </p>
+                  )}
 
-                  <button
-                    onClick={() =>
-                      increaseQuantity(item.id)
-                    }
-                  >
-                    +
-                  </button>
+                  <h3>
+                    {item.title || item.name || "Product"}
+                  </h3>
 
+                  <p className="cart-price">
+                    {formatPrice(price)}
+                  </p>
+
+                  {/* Quantity Controls */}
+                  <div className="quantity-controls">
+                    <button
+                      type="button"
+                      onClick={() => decreaseQuantity(productId)}
+                      aria-label={`Decrease quantity of ${item.title || item.name}`}
+                      disabled={quantity <= 0}
+                    >
+                      −
+                    </button>
+
+                    <span aria-live="polite">
+                      {quantity}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => increaseQuantity(productId)}
+                      aria-label={`Increase quantity of ${item.title || item.name}`}
+                      disabled={isMaxStockReached}
+                      title={
+                        isMaxStockReached
+                          ? "Maximum available stock reached"
+                          : "Increase quantity"
+                      }
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  {isMaxStockReached && (
+                    <p className="cart-stock-message">
+                      Maximum available stock reached
+                    </p>
+                  )}
+
+                  <p className="cart-item-subtotal">
+                    Item Total: <strong>{formatPrice(itemSubtotal)}</strong>
+                  </p>
                 </div>
 
+                {/* Remove Product */}
+                <button
+                  type="button"
+                  className="remove-cart"
+                  onClick={() => removeFromCart(productId)}
+                  aria-label={`Remove ${item.title || item.name} from cart`}
+                  title="Remove item"
+                >
+                  ✕
+                </button>
               </div>
-
-              {/* Remove */}
-              <button
-                className="remove-cart"
-                onClick={() =>
-                  removeFromCart(item.id)
-                }
-              >
-              
-              </button>
-
-            </div>
-          ))}
-
+            );
+          })}
         </div>
 
         {/* Order Summary */}
-        <div className="cart-summary">
-
-          <h2>
-            Order Summary
-          </h2>
+        <aside className="cart-summary">
+          <h2>Order Summary</h2>
 
           <div className="summary-row">
-            <span>
-              Subtotal
-            </span>
+            <span>Subtotal</span>
 
             <strong>
-              ₹{totalPrice.toLocaleString("en-IN")}
+              {formatPrice(safeTotalPrice)}
             </strong>
           </div>
 
           <div className="summary-row">
-            <span>
-              Delivery
-            </span>
+            <span>Delivery</span>
 
             <strong className="free">
               FREE
@@ -146,12 +205,10 @@ function Cart() {
           <hr />
 
           <div className="summary-total">
-            <span>
-              Total
-            </span>
+            <span>Total</span>
 
             <strong>
-              ₹{totalPrice.toLocaleString("en-IN")}
+              {formatPrice(safeTotalPrice)}
             </strong>
           </div>
 
@@ -168,11 +225,8 @@ function Cart() {
           >
             ← Continue Shopping
           </Link>
-
-        </div>
-
+        </aside>
       </div>
-
     </div>
   );
 }

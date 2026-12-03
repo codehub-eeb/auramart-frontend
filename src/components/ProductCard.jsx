@@ -6,42 +6,88 @@ import "./ProductCard.css";
 
 function ProductCard({ product }) {
   const { addToCart } = useCart();
+
   const [imageError, setImageError] = useState(false);
+  const [cartMessage, setCartMessage] = useState("");
 
   if (!product) return null;
 
+  // PRODUCT DETAILS
   const productId = product._id || product.id;
-  const productName = product.title || product.name || "Unnamed Product";
 
-  const price = Number(product.price) || 0;
-  const rating = Number(product.rating) || 0;
-  const reviews = Number(product.reviews) || 0;
-  const stock = Number(product.stock) || 0;
+  const productName =
+    product.title || product.name || "Unnamed Product";
 
-  const isOutOfStock = stock <= 0;
+  const price = Number(product.price);
+  const rating = Number(product.rating);
+  const reviews = Number(product.reviews);
+  const stock = Number(product.stock);
 
+  const safePrice =
+    Number.isFinite(price) && price >= 0 ? price : 0;
+
+  const safeRating =
+    Number.isFinite(rating)
+      ? Math.min(5, Math.max(0, rating))
+      : 0;
+
+  const safeReviews =
+    Number.isFinite(reviews) && reviews >= 0
+      ? reviews
+      : 0;
+
+  const safeStock =
+    Number.isFinite(stock) && stock >= 0
+      ? stock
+      : 0;
+
+  const isOutOfStock = safeStock <= 0;
+
+  const productLink = productId
+    ? `/products/${productId}`
+    : "/products";
+
+  // ADD TO CART
   const handleAddToCart = () => {
     if (isOutOfStock) {
-      alert("Sorry! This product is currently out of stock.");
+      setCartMessage("Sorry! This product is out of stock.");
       return;
     }
 
-    addToCart({
-      ...product,
-      id: productId,
-      _id: productId,
-      title: productName,
-      name: productName,
-    });
+    try {
+      const success = addToCart({
+        ...product,
+        id: productId,
+        _id: productId,
+        title: productName,
+        name: productName,
+        price: safePrice,
+        stock: safeStock,
+      });
 
-    alert(`${productName} added to cart!`);
+      if (success) {
+        setCartMessage(`${productName} added to cart!`);
+      } else {
+        setCartMessage(
+          "Unable to add product. Check stock availability."
+        );
+      }
+    } catch (error) {
+      console.error("Add to cart error:", error);
+
+      setCartMessage(
+        "Something went wrong. Please try again."
+      );
+    }
   };
 
   return (
-    <div className="product-card">
+    <article className="product-card">
+
+      {/* PRODUCT IMAGE */}
 
       <Link
-        to={productId ? `/products/${productId}` : "/products"}
+        to={productLink}
         className="product-image-container"
         aria-label={`View ${productName} details`}
       >
@@ -55,7 +101,7 @@ function ProductCard({ product }) {
           />
         ) : (
           <div className="product-image-fallback">
-            <span>📦</span>
+            <span aria-hidden="true">📦</span>
             <p>Image unavailable</p>
           </div>
         )}
@@ -66,6 +112,8 @@ function ProductCard({ product }) {
           </span>
         )}
       </Link>
+
+      {/* PRODUCT INFORMATION */}
 
       <div className="product-info">
 
@@ -78,7 +126,7 @@ function ProductCard({ product }) {
         </p>
 
         <Link
-          to={productId ? `/products/${productId}` : "/products"}
+          to={productLink}
           className="product-title-link"
         >
           <h3 className="product-title">
@@ -86,10 +134,22 @@ function ProductCard({ product }) {
           </h3>
         </Link>
 
-        <div className="product-rating">
-          <span>⭐ {rating.toFixed(1)}</span>
-          <span>({reviews} reviews)</span>
+        {/* RATING */}
+
+        <div
+          className="product-rating"
+          aria-label={`Rated ${safeRating.toFixed(1)} out of 5, ${safeReviews} reviews`}
+        >
+          <span>
+            ⭐ {safeRating.toFixed(1)}
+          </span>
+
+          <span>
+            ({safeReviews} reviews)
+          </span>
         </div>
+
+        {/* STOCK STATUS */}
 
         <div className="product-stock">
           {isOutOfStock ? (
@@ -97,18 +157,26 @@ function ProductCard({ product }) {
               Currently unavailable
             </span>
           ) : (
-            <span className={stock <= 5 ? "stock-low" : "stock-available"}>
-              {stock <= 5
-                ? `Only ${stock} left!`
-                : `In Stock: ${stock}`}
+            <span
+              className={
+                safeStock <= 5
+                  ? "stock-low"
+                  : "stock-available"
+              }
+            >
+              {safeStock <= 5
+                ? `Only ${safeStock} left!`
+                : `In Stock: ${safeStock}`}
             </span>
           )}
         </div>
 
+        {/* PRICE AND CART */}
+
         <div className="product-bottom">
 
           <span className="product-price">
-            ₹{price.toLocaleString("en-IN")}
+            ₹{safePrice.toLocaleString("en-IN")}
           </span>
 
           <button
@@ -126,8 +194,19 @@ function ProductCard({ product }) {
           </button>
 
         </div>
+
+        {/* CART FEEDBACK */}
+
+        <p
+          className="product-cart-message"
+          role="status"
+          aria-live="polite"
+        >
+          {cartMessage}
+        </p>
+
       </div>
-    </div>
+    </article>
   );
 }
 

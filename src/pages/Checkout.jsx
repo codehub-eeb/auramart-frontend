@@ -6,11 +6,25 @@ import "./Checkout.css";
 
 const API_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000/api"
-).replace(/\/api\/?$/, "");
+).replace(/\/api\/?$/, "").replace(/\/+$/, "");
+
+function formatPrice(price) {
+  const amount = Number(price);
+
+  return (Number.isFinite(amount) ? amount : 0).toLocaleString(
+    "en-IN"
+  );
+}
 
 function Checkout() {
   const navigate = useNavigate();
-  const { cartItems, totalPrice, clearCart } = useCart();
+
+  const {
+    cartItems,
+    totalPrice,
+    clearCart,
+    isCartLoaded,
+  } = useCart();
 
   const orderLock = useRef(false);
 
@@ -26,8 +40,16 @@ function Checkout() {
     pin: "",
   });
 
-  const formatPrice = (price) =>
-    Number(price || 0).toLocaleString("en-IN");
+  const totalQuantity = cartItems.reduce(
+    (total, item) => total + (Number(item.quantity) || 0),
+    0
+  );
+
+  const safeTotalPrice = Number(totalPrice) || 0;
+
+  // =====================================================
+  // FORM INPUT HANDLING
+  // =====================================================
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -50,8 +72,19 @@ function Checkout() {
     setErrorMessage("");
   };
 
+  // =====================================================
+  // FORM VALIDATION
+  // =====================================================
+
   const validateForm = () => {
-    const { fullName, mobile, address, city, state, pin } = formData;
+    const {
+      fullName,
+      mobile,
+      address,
+      city,
+      state,
+      pin,
+    } = formData;
 
     if (
       !fullName.trim() ||
@@ -80,21 +113,36 @@ function Checkout() {
       return "Please enter a more complete delivery address.";
     }
 
-    if (city.trim().length < 2 || state.trim().length < 2) {
-      return "Please enter a valid city and state.";
+    if (city.trim().length < 2) {
+      return "Please enter a valid city.";
+    }
+
+    if (state.trim().length < 2) {
+      return "Please enter a valid state.";
     }
 
     return "";
   };
 
+  // =====================================================
+  // PLACE ORDER
+  // =====================================================
+
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
 
-    if (orderLock.current) return;
+    if (orderLock.current || isPlacingOrder) {
+      return;
+    }
 
     setErrorMessage("");
 
-    if (cartItems.length === 0) {
+    if (!isCartLoaded) {
+      setErrorMessage("Cart is still loading. Please wait.");
+      return;
+    }
+
+    if (!cartItems || cartItems.length === 0) {
       setErrorMessage("Your cart is empty. Please add products first.");
       return;
     }
@@ -106,14 +154,32 @@ function Checkout() {
       return;
     }
 
+    // Validate product quantities and stock
+    const invalidItem = cartItems.find((item) => {
+      const quantity = Number(item.quantity);
+
+      return !Number.isInteger(quantity) || quantity < 1;
+    });
+
+    if (invalidItem) {
+      setErrorMessage(
+        "Invalid product quantity. Please update your cart."
+      );
+      return;
+    }
+
     const outOfStockItem = cartItems.find((item) => {
+      if (item.stock === null || item.stock === undefined) {
+        return false;
+      }
+
       const stock = Number(item.stock);
 
-      return (
-        Number.isFinite(stock) &&
-        stock >= 0 &&
-        Number(item.quantity) > stock
-      );
+      if (!Number.isFinite(stock)) {
+        return false;
+      }
+
+      return stock < Number(item.quantity);
     });
 
     if (outOfStockItem) {
@@ -122,6 +188,10 @@ function Checkout() {
       );
       return;
     }
+
+    // ===================================================
+    // AUTHENTICATION
+    // ===================================================
 
     const token =
       localStorage.getItem("auramart-token") ||
@@ -134,26 +204,33 @@ function Checkout() {
       return;
     }
 
+    // ===================================================
+    // PREPARE ORDER ITEMS
+    // ===================================================
+
     const items = cartItems.map((item) => ({
       productId: item.productId || item._id || item.id,
       quantity: Number(item.quantity),
     }));
 
-    if (
-      items.some(
-        (item) =>
-          !item.productId ||
-          !Number.isInteger(item.quantity) ||
-          item.quantity < 1
-      )
-    ) {
+    const invalidProduct = items.some(
+      (item) =>
+        !item.productId ||
+        !Number.isInteger(item.quantity) ||
+        item.quantity < 1
+    );
+
+    if (invalidProduct) {
       setErrorMessage(
         "Invalid cart information. Please refresh your cart and try again."
       );
       return;
     }
 
-    // Online payment is not enabled until a payment gateway is integrated.
+    // ===================================================
+    // ORDER PAYLOAD
+    // ===================================================
+
     const orderData = {
       items,
       shippingAddress: {
@@ -167,6 +244,7 @@ function Checkout() {
       paymentMethod: "COD",
     };
 
+    // Prevent duplicate submissions
     orderLock.current = true;
     setIsPlacingOrder(true);
 
@@ -185,7 +263,9 @@ function Checkout() {
       try {
         data = await response.json();
       } catch {
-        throw new Error("Invalid response from server. Please try again.");
+        throw new Error(
+          "Invalid response from server. Please try again."
+        );
       }
 
       if (!response.ok || data.success === false) {
@@ -194,11 +274,12 @@ function Checkout() {
         );
       }
 
+      // Clear cart only after successful server response
       clearCart();
 
       alert("🎉 Order placed successfully!");
 
-      navigate("/orders");
+      navigate("/orders", { replace: true });
     } catch (error) {
       console.error("Place order error:", error);
 
@@ -206,13 +287,36 @@ function Checkout() {
         error.message || "Something went wrong. Please try again."
       );
 
+      // Allow retry after a failed request
       orderLock.current = false;
     } finally {
       setIsPlacingOrder(false);
     }
   };
 
-  if (cartItems.length === 0) {
+  // =====================================================
+  // CART LOADING
+  // =====================================================
+
+  if (!isCartLoaded) {
+    return (
+      <main className="checkout-empty">
+        <div className="checkout-empty-card">
+          <div className="checkout-empty-icon">🛒</div>
+
+          <h1>Loading Checkout...</h1>
+
+          <p>Please wait while we load your cart.</p>
+        </div>
+      </main>
+    );
+  }
+
+  // =====================================================
+  // EMPTY CART
+  // =====================================================
+
+  if (!cartItems || cartItems.length === 0) {
     return (
       <main className="checkout-empty">
         <div className="checkout-empty-card">
@@ -233,10 +337,19 @@ function Checkout() {
     );
   }
 
+  // =====================================================
+  // CHECKOUT PAGE
+  // =====================================================
+
   return (
     <main className="checkout-page">
+
+      {/* HEADER */}
+
       <section className="checkout-header">
-        <p className="checkout-eyebrow">SECURE CHECKOUT</p>
+        <p className="checkout-eyebrow">
+          SECURE CHECKOUT
+        </p>
 
         <h1>Complete Your Order</h1>
 
@@ -245,24 +358,37 @@ function Checkout() {
         </p>
       </section>
 
-      <form className="checkout-layout" onSubmit={handlePlaceOrder}>
+      <form
+        className="checkout-layout"
+        onSubmit={handlePlaceOrder}
+      >
+
+        {/* LEFT SECTION */}
+
         <div className="checkout-left">
 
           {/* DELIVERY ADDRESS */}
 
           <section className="checkout-card">
+
             <div className="checkout-card-title">
               <div className="title-icon">📍</div>
 
               <div>
                 <h2>Delivery Address</h2>
-                <p>Where should we deliver your order?</p>
+
+                <p>
+                  Where should we deliver your order?
+                </p>
               </div>
             </div>
 
             <div className="checkout-form-grid">
+
               <div className="checkout-field full-width">
-                <label htmlFor="fullName">Full Name</label>
+                <label htmlFor="fullName">
+                  Full Name
+                </label>
 
                 <input
                   id="fullName"
@@ -274,11 +400,14 @@ function Checkout() {
                   maxLength={60}
                   autoComplete="name"
                   required
+                  disabled={isPlacingOrder}
                 />
               </div>
 
               <div className="checkout-field">
-                <label htmlFor="mobile">Mobile Number</label>
+                <label htmlFor="mobile">
+                  Mobile Number
+                </label>
 
                 <input
                   id="mobile"
@@ -291,11 +420,14 @@ function Checkout() {
                   onChange={handleChange}
                   autoComplete="tel-national"
                   required
+                  disabled={isPlacingOrder}
                 />
               </div>
 
               <div className="checkout-field">
-                <label htmlFor="pin">PIN Code</label>
+                <label htmlFor="pin">
+                  PIN Code
+                </label>
 
                 <input
                   id="pin"
@@ -308,11 +440,14 @@ function Checkout() {
                   onChange={handleChange}
                   autoComplete="postal-code"
                   required
+                  disabled={isPlacingOrder}
                 />
               </div>
 
               <div className="checkout-field full-width">
-                <label htmlFor="address">Address</label>
+                <label htmlFor="address">
+                  Address
+                </label>
 
                 <textarea
                   id="address"
@@ -324,11 +459,14 @@ function Checkout() {
                   maxLength={250}
                   autoComplete="street-address"
                   required
+                  disabled={isPlacingOrder}
                 />
               </div>
 
               <div className="checkout-field">
-                <label htmlFor="city">City</label>
+                <label htmlFor="city">
+                  City
+                </label>
 
                 <input
                   id="city"
@@ -340,11 +478,14 @@ function Checkout() {
                   maxLength={60}
                   autoComplete="address-level2"
                   required
+                  disabled={isPlacingOrder}
                 />
               </div>
 
               <div className="checkout-field">
-                <label htmlFor="state">State</label>
+                <label htmlFor="state">
+                  State
+                </label>
 
                 <input
                   id="state"
@@ -356,20 +497,26 @@ function Checkout() {
                   maxLength={60}
                   autoComplete="address-level1"
                   required
+                  disabled={isPlacingOrder}
                 />
               </div>
+
             </div>
           </section>
 
           {/* PAYMENT METHOD */}
 
           <section className="checkout-card">
+
             <div className="checkout-card-title">
               <div className="title-icon">💳</div>
 
               <div>
                 <h2>Payment Method</h2>
-                <p>Select your available payment method.</p>
+
+                <p>
+                  Select your available payment method.
+                </p>
               </div>
             </div>
 
@@ -387,7 +534,11 @@ function Checkout() {
 
                 <div className="payment-info">
                   <strong>UPI</strong>
-                  <span>Google Pay / PhonePe / Paytm</span>
+
+                  <span>
+                    Google Pay / PhonePe / Paytm
+                  </span>
+
                   <small className="payment-unavailable">
                     Coming Soon
                   </small>
@@ -406,7 +557,11 @@ function Checkout() {
 
                 <div className="payment-info">
                   <strong>Credit / Debit Card</strong>
-                  <span>Online card payment</span>
+
+                  <span>
+                    Online card payment
+                  </span>
+
                   <small className="payment-unavailable">
                     Coming Soon
                   </small>
@@ -427,7 +582,10 @@ function Checkout() {
 
                 <div className="payment-info">
                   <strong>Cash on Delivery</strong>
-                  <span>Pay when your order arrives</span>
+
+                  <span>
+                    Pay when your order arrives
+                  </span>
                 </div>
               </label>
 
@@ -437,83 +595,133 @@ function Checkout() {
               Cash on Delivery is currently available.
               Online payments will be enabled soon.
             </p>
+
           </section>
         </div>
 
-        {/* ORDER SUMMARY */}
+        {/* RIGHT SECTION - ORDER SUMMARY */}
 
         <aside className="checkout-summary">
+
           <div className="summary-card">
+
             <div className="summary-header">
               <div>
                 <p>YOUR ORDER</p>
+
                 <h2>Order Summary</h2>
               </div>
 
               <span>
-                {cartItems.length} item
-                {cartItems.length !== 1 ? "s" : ""}
+                {totalQuantity} item(s)
               </span>
             </div>
 
+            {/* PRODUCTS */}
+
             <div className="summary-products">
-              {cartItems.map((item) => (
-                <div
-                  className="summary-product"
-                  key={item.productId || item._id || item.id}
-                >
-                  <div className="summary-product-image">
-                    <img
-                      src={item.image || "/products/placeholder.png"}
-                      alt={item.title || item.name}
-                    />
+
+              {cartItems.map((item) => {
+                const productId =
+                  item.productId || item._id || item.id;
+
+                const itemPrice = Number(item.price) || 0;
+                const quantity = Number(item.quantity) || 0;
+
+                return (
+                  <div
+                    className="summary-product"
+                    key={productId}
+                  >
+
+                    <div className="summary-product-image">
+                      <img
+                        src={
+                          item.image ||
+                          "/products/placeholder.png"
+                        }
+                        alt={item.title || item.name || "Product"}
+                        loading="lazy"
+                      />
+                    </div>
+
+                    <div className="summary-product-info">
+                      <h3>
+                        {item.title || item.name || "Product"}
+                      </h3>
+
+                      {item.brand && (
+                        <p>{item.brand}</p>
+                      )}
+
+                      <span>
+                        Qty: {quantity}
+                      </span>
+                    </div>
+
+                    <strong>
+                      ₹{formatPrice(itemPrice * quantity)}
+                    </strong>
+
                   </div>
+                );
+              })}
 
-                  <div className="summary-product-info">
-                    <h3>{item.title || item.name}</h3>
-
-                    <p>{item.brand}</p>
-
-                    <span>Qty: {item.quantity}</span>
-                  </div>
-
-                  <strong>
-                    ₹
-                    {formatPrice(
-                      Number(item.price) * Number(item.quantity)
-                    )}
-                  </strong>
-                </div>
-              ))}
             </div>
 
+            {/* PRICING */}
+
             <div className="summary-pricing">
+
               <div className="price-row">
                 <span>Subtotal</span>
-                <strong>₹{formatPrice(totalPrice)}</strong>
+
+                <strong>
+                  ₹{formatPrice(safeTotalPrice)}
+                </strong>
               </div>
 
               <div className="price-row">
                 <span>Delivery</span>
-                <strong className="free-text">FREE</strong>
+
+                <strong className="free-text">
+                  FREE
+                </strong>
               </div>
 
               <div className="price-row">
                 <span>Discount</span>
-                <strong className="discount-text">− ₹0</strong>
+
+                <strong className="discount-text">
+                  − ₹0
+                </strong>
               </div>
+
             </div>
+
+            {/* TOTAL */}
 
             <div className="summary-total">
               <span>Total Amount</span>
-              <strong>₹{formatPrice(totalPrice)}</strong>
+
+              <strong>
+                ₹{formatPrice(safeTotalPrice)}
+              </strong>
             </div>
 
+            {/* ERROR */}
+
             {errorMessage && (
-              <div className="checkout-error" role="alert">
+              <div
+                className="checkout-error"
+                role="alert"
+                aria-live="assertive"
+              >
                 ⚠️ {errorMessage}
               </div>
             )}
+
+            {/* PLACE ORDER */}
 
             <button
               type="submit"
@@ -529,11 +737,22 @@ function Checkout() {
               🔒 Your order details will be submitted securely.
             </p>
 
-            <Link to="/cart" className="back-cart">
+            <Link
+              to="/cart"
+              className="back-cart"
+              aria-disabled={isPlacingOrder}
+              onClick={(e) => {
+                if (isPlacingOrder) {
+                  e.preventDefault();
+                }
+              }}
+            >
               ← Back to Cart
             </Link>
+
           </div>
         </aside>
+
       </form>
     </main>
   );

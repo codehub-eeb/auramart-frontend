@@ -370,6 +370,109 @@
   font-weight: 800;
 }
 
+/* ==============================
+   CUSTOMER ORDER CANCELLATION
+============================== */
+
+.order-cancel-section {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 18px 25px;
+  background: #fffafa;
+  border-top: 1px solid #fee2e2;
+}
+
+.order-cancel-section p {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.order-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 125px;
+  padding: 11px 20px;
+  border: 1px solid #dc2626;
+  border-radius: 8px;
+  background: #fff;
+  color: #dc2626;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.order-cancel-btn:hover:not(:disabled) {
+  background: #dc2626;
+  color: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(220, 38, 38, 0.15);
+}
+
+.order-cancel-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.order-cancel-section > span {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.order-cancel-error {
+  margin: 14px 25px 0;
+  padding: 11px 14px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.order-cancelled-message {
+  padding: 17px 25px;
+  border-top: 1px solid #fecaca;
+  background: #fef2f2;
+}
+
+.order-cancelled-message strong {
+  display: block;
+  margin-bottom: 5px;
+  color: #b91c1c;
+  font-size: 14px;
+}
+
+.order-cancelled-message p {
+  margin: 0;
+  color: #991b1b;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.order-support-message {
+  padding: 14px 25px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.order-support-message p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 /* LOADING */
 
 .orders-loading {
@@ -588,6 +691,57 @@ body.dark-mode .orders-loading p {
   color: #94a3b8;
 }
 
+/* DARK MODE - CANCELLATION */
+
+body.dark-mode .order-cancel-section {
+  background: #1f1720;
+  border-top-color: #7f1d1d;
+}
+
+body.dark-mode .order-cancel-section p,
+body.dark-mode .order-cancel-section > span {
+  color: #cbd5e1;
+}
+
+body.dark-mode .order-cancel-btn {
+  background: transparent;
+  border-color: #f87171;
+  color: #fca5a5;
+}
+
+body.dark-mode .order-cancel-btn:hover:not(:disabled) {
+  background: #dc2626;
+  color: #fff;
+}
+
+body.dark-mode .order-cancel-error {
+  background: #450a0a;
+  border-color: #7f1d1d;
+  color: #fecaca;
+}
+
+body.dark-mode .order-cancelled-message {
+  background: #450a0a;
+  border-top-color: #7f1d1d;
+}
+
+body.dark-mode .order-cancelled-message strong {
+  color: #fca5a5;
+}
+
+body.dark-mode .order-cancelled-message p {
+  color: #fecaca;
+}
+
+body.dark-mode .order-support-message {
+  background: #1e293b;
+  border-top-color: #334155;
+}
+
+body.dark-mode .order-support-message p {
+  color: #cbd5e1;
+}
+
 /* ==============================
    RESPONSIVE
 ============================== */
@@ -655,6 +809,20 @@ body.dark-mode .orders-loading p {
   body.dark-mode .order-total {
     border-top-color: #334155;
   }
+
+  .order-cancel-section {
+    padding: 17px 18px;
+  }
+
+  .order-cancel-error {
+    margin-right: 18px;
+    margin-left: 18px;
+  }
+
+  .order-cancelled-message,
+  .order-support-message {
+    padding: 15px 18px;
+  }
 }
 
 @media (max-width: 450px) {
@@ -706,13 +874,18 @@ body.dark-mode .orders-loading p {
   .no-orders {
     padding: 40px 18px;
   }
+
+  .order-cancel-btn {
+    width: 100%;
+  }
 }
 
 /* ACCESSIBILITY */
 
 .orders-refresh-btn:focus-visible,
 .no-orders button:focus-visible,
-.no-orders a:focus-visible {
+.no-orders a:focus-visible,
+.order-cancel-btn:focus-visible {
   outline: 3px solid rgba(37, 99, 235, 0.35);
   outline-offset: 3px;
 }
@@ -725,7 +898,8 @@ body.dark-mode .orders-loading p {
   .order-card,
   .orders-refresh-btn,
   .no-orders button,
-  .no-orders a {
+  .no-orders a,
+  .order-cancel-btn {
     transition: none;
   }
 }
